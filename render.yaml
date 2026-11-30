@@ -10,7 +10,7 @@ services:
     runtime: image
     plan: free
     image:
-      url: ghcr.io/<your-github-username>/inkwell-server:<sha-of-a-green-main-commit>
+      url: ghcr.io/arcce9/inkwell-server:5fab00ccefe37f9a2ba2216f680932f5572d8df8
       creds:
         fromRegistryCreds:
           name: ghcr-read-packages
@@ -32,7 +32,7 @@ services:
     runtime: image
     plan: free
     image:
-      url: ghcr.io/<your-github-username>/inkwell-server:<sha-of-a-green-main-commit>
+      url: ghcr.io/arcce9/inkwell-server:5fab00ccefe37f9a2ba2216f680932f5572d8df8
       creds:
         fromRegistryCreds:
           name: ghcr-read-packages
