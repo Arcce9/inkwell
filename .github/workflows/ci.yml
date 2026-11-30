@@ -1,0 +1,104 @@
+# .github/workflows/ci.yml
+#
+# Lecture 20's CI pipeline: runs the test suite on every push and pull
+# request against main, then — only for a push that lands on main, once
+# the suite is green — builds the server image and publishes it to GHCR.
+# cd-staging.yml and cd-production.yml deploy exactly that image; neither
+# of them rebuilds or re-tests anything.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: server
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: inkwell
+          POSTGRES_PASSWORD: inkwell
+          POSTGRES_DB: inkwell_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inkwell -d inkwell_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+
+    env:
+      DATABASE_URL: postgresql://inkwell:inkwell@localhost:5432/inkwell_test
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the Prisma client
+        run: npx prisma generate --schema=prisma/schema.prisma
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy --schema=prisma/schema.prisma
+
+      - name: Write the test environment file
+        # package.json's "test" script reads server/.env.test, which is
+        # gitignored (same rule as .env) and so never exists in CI by
+        # default — write it here so --env-file has something to load.
+        run: echo "DATABASE_URL=${DATABASE_URL}" > .env.test
+
+      - name: Run tests
+        run: npm test
+
+  prepare-deployment-artifact:
+    needs: test
+    # Only a push to main publishes an image — a pull request's code is
+    # untrusted until review, and cd-staging.yml only deploys images built
+    # from main.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the server image
+        run: docker build -t "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inkwell-server:${GITHUB_SHA}" ./server
+
+      - name: Push the image to GHCR
+        # render.yaml and cd-staging.yml/cd-production.yml pull this exact
+        # tag by commit SHA — never ":latest" — so a deploy always names
+        # the precise, already-tested commit it is promoting.
+        run: docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inkwell-server:${GITHUB_SHA}"
