@@ -1,5 +1,8 @@
-// Remove server-only fields before returning user data.
+// Only the fields safe to show anyone — an allowlist, not a denylist,
+// so a new User column can't leak by default.
 export function toPublicUser(user) {
-  const { passwordHash, ...publicUser } = user;
-  return publicUser;
+  return {
+    id: user.id,
+    displayName: user.displayName,
+  };
 }

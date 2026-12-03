@@ -1,8 +1,14 @@
 // e2e/publish-flow.spec.js
+//
+// Test the same user journey on mobile and desktop.
+//
+// The whole journey now goes through the real UI — register, publish,
+// see the post with its author in the feed, log out, and log back in.
+// Each viewport makes two auth requests (register, login), staying
+// under the server's rate limit of 5 attempts per 10 minutes per IP.
 
 import { test, expect, devices } from "@playwright/test";
 
-// Test the same user journey on mobile and desktop.
 const viewports = [
   {
     name: "mobile",
@@ -18,63 +24,69 @@ for (const viewport of viewports) {
   test.describe(`publish flow — ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport });
 
-    test("a registered user can log in and publish a post", async ({
+    test("a new user can register, publish, log out and log back in", async ({
       page,
-      request,
     }) => {
       // Use a unique email and title for each test run.
       // This prevents duplicate accounts and posts.
       const runId = Date.now();
 
       const email = `e2e-${viewport.name}-${runId}@example.com`;
+      const displayName = `E2E ${viewport.name} ${runId}`;
       const title = `Hello from ${viewport.name} (${runId})`;
 
-      // Step 1: Register a new user through the API.
-      const registerRes = await request.post(
-        "http://localhost:4000/api/auth/register",
-        {
-          data: {
-            email,
-            displayName: "E2E Tester",
-            password: "correcthorse",
-          },
-        }
-      );
+      // Register through the UI: this also signs the user in.
+      await page.goto("http://localhost:5173/register");
 
-      expect(registerRes.ok()).toBe(true);
-
-      // Step 2: Open the login page.
-      await page.goto("http://localhost:5173/login");
-
-      // Step 3: Enter login information.
+      await page.getByLabel("Display name").fill(displayName);
       await page.getByLabel("Email").fill(email);
       await page.getByLabel("Password").fill("correcthorse");
 
-      // Step 4: Log in.
-      await page.getByRole("button", { name: "Log In" }).click();
+      await page.getByRole("button", { name: "Register" }).click();
 
-      // Verify successful login redirects to the homepage.
       await expect(page).toHaveURL("http://localhost:5173/");
+      await expect(
+        page.getByText(`Signed in as ${displayName}`)
+      ).toBeVisible();
 
-      // Step 5: Navigate to the post editor.
+      // Publish a post.
       await page.getByRole("link", { name: "Write" }).click();
 
-      // Step 6: Enter the post title and body.
       await page.getByLabel("Title").fill(title);
+      await page.getByLabel("Body").fill("Published end to end.");
 
-      await page
-        .getByLabel("Body")
-        .fill("Published end to end.");
-
-      // Step 7: Publish the post.
       await page.getByRole("button", { name: "Publish" }).click();
 
-      // Step 8: Verify navigation back to the homepage.
+      // Verify navigation back to the homepage.
       await expect(page).toHaveURL("http://localhost:5173/");
 
-      // Step 9: Verify the published post appears in the feed.
+      // Verify the published post appears in the feed, with its author.
       await expect(
         page.getByRole("heading", { name: title })
+      ).toBeVisible();
+      await expect(page.getByText(`By ${displayName}`)).toBeVisible();
+
+      // Log out: the signed-in links disappear.
+      await page.getByRole("button", { name: "Log out" }).click();
+
+      await expect(
+        page.getByRole("link", { name: "Log in" })
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Write" })
+      ).toHaveCount(0);
+
+      // Log back in with the same account.
+      await page.getByRole("link", { name: "Log in" }).click();
+
+      await page.getByLabel("Email").fill(email);
+      await page.getByLabel("Password").fill("correcthorse");
+
+      await page.getByRole("button", { name: "Log In" }).click();
+
+      await expect(page).toHaveURL("http://localhost:5173/");
+      await expect(
+        page.getByText(`Signed in as ${displayName}`)
       ).toBeVisible();
     });
   });
