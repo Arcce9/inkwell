@@ -49,8 +49,10 @@ for (const viewport of viewports) {
         page.getByText(`Signed in as ${displayName}`)
       ).toBeVisible();
 
-      // Publish a post.
-      await page.getByRole("link", { name: "Write" }).click();
+      // Publish a post. "Write" also matches the feed's empty-state
+      // "Write the first one" link when there are no posts yet, so this
+      // must be exact.
+      await page.getByRole("link", { name: "Write", exact: true }).click();
 
       await page.getByLabel("Title").fill(title);
       await page.getByLabel("Body").fill("Published end to end.");
@@ -73,7 +75,7 @@ for (const viewport of viewports) {
         page.getByRole("link", { name: "Log in" })
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: "Write" })
+        page.getByRole("link", { name: "Write", exact: true })
       ).toHaveCount(0);
 
       // Log back in with the same account.
