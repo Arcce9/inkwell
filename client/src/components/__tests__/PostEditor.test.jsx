@@ -8,18 +8,40 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { vi, test, expect, beforeEach } from "vitest";
 import { PostEditor } from "../PostEditor";
+import { AuthProvider } from "../AuthProvider";
+import { saveToken, saveUser } from "../../lib/auth";
 
+// PostEditor now reads the signed-in user from AuthProvider (for
+// signOut() on an expired token), so the test renders it inside one,
+// with a user already signed in.
 beforeEach(() => {
-  global.fetch = vi.fn();
+  localStorage.clear();
+  saveToken("test-token");
+  saveUser({ id: "u1", displayName: "Ada" });
+  globalThis.fetch = vi.fn();
 });
+
+function renderEditor() {
+  render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={["/write"]}>
+        <Routes>
+          <Route path="/write" element={<PostEditor />} />
+          <Route path="/login" element={<p>Login page</p>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>
+  );
+}
 
 test("shows an error message anchored to the form when publish fails", async () => {
   // Mock failed API response
-  global.fetch.mockResolvedValue({
+  globalThis.fetch.mockResolvedValue({
     ok: false,
+    status: 400,
     json: async () => ({
       error: {
         message: "Title is required.",
@@ -27,10 +49,7 @@ test("shows an error message anchored to the form when publish fails", async () 
     }),
   });
 
-  // Render PostEditor
-  render(<PostEditor />, {
-    wrapper: MemoryRouter,
-  });
+  renderEditor();
 
   // Simulate user typing into the title and body fields.
   // The title input has a native `required` attribute, so jsdom's
@@ -57,4 +76,21 @@ test("shows an error message anchored to the form when publish fails", async () 
   expect(
     await screen.findByRole("alert")
   ).toHaveTextContent("Title is required.");
+});
+
+test("signs the user out and goes to the login page when the token has expired", async () => {
+  globalThis.fetch.mockResolvedValue({
+    ok: false,
+    status: 401,
+    json: async () => ({ error: { code: "UNAUTHENTICATED" } }),
+  });
+
+  renderEditor();
+
+  await userEvent.type(screen.getByLabelText(/title/i), "Hello");
+  await userEvent.type(screen.getByLabelText(/body/i), "World");
+  await userEvent.click(screen.getByRole("button", { name: /publish/i }));
+
+  expect(await screen.findByText("Login page")).toBeInTheDocument();
+  expect(localStorage.getItem("inkwell_access_token")).toBeNull();
 });

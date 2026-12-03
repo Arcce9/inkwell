@@ -56,8 +56,12 @@ test("a registered user can log in with the same credentials", async () => {
   });
 
   expect(registerRes.status).toBe(201);
-  expect(registerRes.body.user.email).toBe("alice@example.com");
-  expect(registerRes.body.user.passwordHash).toBeUndefined();
+  // Lecture 22: the response carries only public fields — never the
+  // email address or the password hash.
+  expect(registerRes.body.user).toEqual({
+    id: expect.any(String),
+    displayName: "Alice",
+  });
   expect(registerRes.body.accessToken).toBeDefined();
 
   const loginRes = await request(app).post("/api/auth/login").send({
@@ -66,7 +70,9 @@ test("a registered user can log in with the same credentials", async () => {
   });
 
   expect(loginRes.status).toBe(200);
-  expect(loginRes.body.user.id).toBe(registerRes.body.user.id);
-  expect(loginRes.body.user.passwordHash).toBeUndefined();
+  expect(loginRes.body.user).toEqual({
+    id: registerRes.body.user.id,
+    displayName: "Alice",
+  });
   expect(loginRes.body.accessToken).toBeDefined();
 });
